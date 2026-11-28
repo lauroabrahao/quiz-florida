@@ -40,8 +40,47 @@
   };
   var VISTO_NOTE = 'Você não precisa de visto americano nem de green card para comprar. O visto só influencia as condições de financiamento, e o especialista explica o que se aplica ao seu caso.';
 
-  var step = 0, answers = [], submitted = false, autoTimer = null;
+  var step = 0, answers = [], submitted = false, autoTimer = null, autoRun = 0;
+  var envio = Promise.resolve(); // envio do lead ao Chatwoot em andamento
   var $ = function (id) { return document.getElementById(id); };
+
+  // Telefone no formato internacional: com "+" vale o que a pessoa digitou; 10 ou 11 dígitos são tratados como Brasil.
+  function telefone(digitado) {
+    var d = digitado.replace(/\D/g, '');
+    if (digitado.trim().charAt(0) === '+') return '+' + d;
+    return d.length === 10 || d.length === 11 ? '+55' + d : '+' + d;
+  }
+
+  // Cria contato, conversa e mensagem na caixa "Quiz Site" do Chatwoot (API pública da caixa, sem chave secreta).
+  // A conversa nova gera o cartão em "Novo Lead" no funil Realize.
+  function enviarChatwoot(lead, t) {
+    if (!C.CHATWOOT_URL || !C.CHATWOOT_INBOX) return Promise.resolve();
+    var base = C.CHATWOOT_URL.replace(/\/$/, '') + '/public/api/v1/inboxes/' + C.CHATWOOT_INBOX + '/contacts';
+    function post(url, corpo) {
+      return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), keepalive: true })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }
+    var fone = telefone(lead.fone);
+    var nome = lead.nome + ' [' + t.temp.toUpperCase() + ']';
+    var q = new URLSearchParams(location.search), o = [];
+    ['utm_source', 'utm_campaign', 'utm_content'].forEach(function (k) { if (q.get(k)) o.push(q.get(k)); });
+    var linhas = ['NOVO LEAD DO QUIZ: ' + t.temp.toUpperCase() + ' (' + t.score + ' de 25 pontos)', '',
+      'Nome: ' + lead.nome, 'WhatsApp: ' + fone, 'Abrir conversa: https://wa.me/' + fone.replace(/\D/g, ''), 'E-mail: ' + lead.email, 'Melhor horário: ' + lead.horario, ''];
+    rows().forEach(function (r) { linhas.push('• ' + r.k + ': ' + r.v); });
+    linhas.push('', 'Estratégia indicada: ' + RESULTS[answers[0]], 'Origem: ' + (o.length ? o.join(' / ') : 'acesso direto'));
+    var texto = linhas.join('\n');
+
+    return post(base, { name: nome, email: lead.email, phone_number: fone })
+      // se o telefone ou o e-mail forem recusados, o lead entra só com o nome; os dados seguem na mensagem
+      .catch(function () { return post(base, { name: nome }); })
+      .then(function (contato) {
+        var conversas = base + '/' + contato.source_id + '/conversations';
+        return post(conversas, {}).then(function (conversa) {
+          return post(conversas + '/' + conversa.id + '/messages', { content: texto });
+        });
+      })
+      .catch(function (e) { if (window.console) console.warn('Lead não enviado ao CRM:', e.message); });
+  }
 
   function temperature() {
     var s = 0;
@@ -94,7 +133,7 @@
   }
 
   function showResult() {
-    var lead = { nome: $('nome').value.trim(), whatsapp: $('whats').value.replace(/\D/g, ''), email: $('email').value.trim(), horario: $('horario').value };
+    var lead = { nome: $('nome').value.trim(), fone: $('whats').value, whatsapp: $('whats').value.replace(/\D/g, ''), email: $('email').value.trim(), horario: $('horario').value };
     var t = temperature();
     $('r-title').textContent = RESULTS[answers[0]];
     $('r-comment').textContent = COMMENTS[t.temp] + ' ' + VISTO_NOTE;
@@ -128,16 +167,22 @@
       cancel.style.cssText = 'display:inline;margin:0 0 0 8px;padding:0;text-decoration:underline';
       function paint() { txt.textContent = 'Abrindo o WhatsApp em ' + left + 's, com as suas respostas já escritas. '; }
       paint(); note.appendChild(txt); note.appendChild(cancel);
+      var run = ++autoRun;
       autoTimer = setInterval(function () {
         left--;
         if (left <= 0) {
           clearInterval(autoTimer);
-          track('Contact', { content_name: 'quiz_whatsapp_auto' });
-          window.location.href = wa.href;
+          // só sai da página depois que o lead foi enviado (ou após 5 segundos de espera)
+          Promise.race([envio, new Promise(function (ok) { setTimeout(ok, 5000); })]).then(function () {
+            if (run !== autoRun) return;
+            track('Contact', { content_name: 'quiz_whatsapp_auto' });
+            window.location.href = wa.href;
+          });
         } else { paint(); }
       }, 1000);
       cancel.onclick = function () {
         clearInterval(autoTimer);
+        autoRun++;
         note.textContent = 'Tudo bem. Quando quiser, toque no botão acima para enviar as suas respostas pelo WhatsApp.';
       };
     }
@@ -145,6 +190,7 @@
     if (submitted) return;
     submitted = true;
     track('Lead', { content_name: 'quiz_florida', value: t.score, currency: 'BRL', status: t.temp, variante: window.VARIANTE });
+    envio = enviarChatwoot(lead, t);
     if (C.CRM_WEBHOOK) {
       var payload = {
         origem: 'quiz-florida', variante: window.VARIANTE, temperatura: t.temp, pontuacao: t.score,
@@ -164,6 +210,6 @@
 
   $('back').onclick = function () { step = Math.max(0, step - 1); render(); };
   $('finish').onclick = function () { if (validate()) { step = N + 1; render(); window.scrollTo(0, 0); } };
-  $('restart').onclick = function () { clearInterval(autoTimer); step = 0; answers = []; submitted = false; render(); };
+  $('restart').onclick = function () { clearInterval(autoTimer); autoRun++; step = 0; answers = []; submitted = false; render(); };
   render();
 })();
