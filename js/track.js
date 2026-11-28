@@ -1,7 +1,7 @@
 (function () {
   var C = window.FUNIL || {};
 
-  // Meta Pixel: só carrega se houver ID e se a pessoa não tiver rejeitado os cookies
+  // Meta Pixel: só carrega se houver ID e depois que a pessoa aceitar os cookies
   var consent = null;
   try { consent = localStorage.getItem('realize-cookies'); } catch (e) {}
   window.startPixel = function () {
@@ -10,7 +10,7 @@
     fbq('init', C.PIXEL_ID);
     fbq('track', 'PageView');
   };
-  if (consent !== 'rejeitado') window.startPixel();
+  if (consent === 'aceito') window.startPixel();
 
   // Variante do teste A/B (definida em <body data-variant>)
   var variant = document.body.getAttribute('data-variant');
