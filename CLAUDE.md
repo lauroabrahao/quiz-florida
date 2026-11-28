@@ -11,7 +11,7 @@ Decisões que seguem as da página principal (repositório `funil-florida`):
 - Sem promessa absoluta ("aprovado", "blindagem", "se paga sozinho"). O quiz indica uma estratégia, não aprova crédito.
 - Pontuação: máximo de 25 pontos; quente a partir de 17, morno a partir de 10 (`HOT_MIN` e `WARM_MIN` em `config.js`).
 
-Pendências: ID do Pixel (`PIXEL_ID`), webhook do CRM (`CRM_WEBHOOK`) e link de agenda (`AGENDA_URL`), se forem usados.
+Pixel e CRM (Chatwoot) já estão ligados: ver "Estado atual".
 
 Testar localmente: abrir um servidor simples nesta pasta (`python -m http.server 8766`) e acessar `http://localhost:8766/`.
 
