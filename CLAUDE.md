@@ -1,6 +1,6 @@
 # Quiz de perfil: Realize International Realty
 
-Quiz de 8 perguntas (objetivo, valor do imóvel, entrada, pagamento, visto, renda, experiência nos EUA e prazo) mais contato, que classifica o lead (quente, morno ou frio), manda o lead para o CRM (quando `CRM_WEBHOOK` estiver configurado) e abre o WhatsApp com as respostas.
+Quiz de 8 perguntas (objetivo, valor do imóvel, entrada, pagamento, visto, renda, experiência nos EUA e prazo) mais contato, que classifica o lead (quente, morno ou frio), manda o lead para o CRM e abre o WhatsApp com as respostas.
 
 Endereço: https://quiz.realizehome.com.br (GitHub Pages deste repositório; o domínio é o arquivo `CNAME`).
 
@@ -35,8 +35,8 @@ Observações:
 ## Estado atual (20/11/2026)
 
 - No ar em https://quiz.realizehome.com.br (GitHub Pages deste repositório, `lauroabrahao/quiz-florida`). O arquivo `CNAME` contém o subdomínio; não apagar. DNS: CNAME `quiz` na Hostinger apontando para `lauroabrahao.github.io`. Mais detalhes da infraestrutura no `CLAUDE.md` do repositório `funil-florida`.
-- Ao concluir, o quiz abre o WhatsApp sozinho depois de 4 segundos (dá para cancelar), com as respostas, o nome e o e-mail na mensagem e a referência `[QUIZ]`.
+- Ao enviar o contato, o quiz vai direto ao WhatsApp, na mesma aba, com as respostas, o nome e o e-mail na mensagem e a referência `[QUIZ]`. Não há tela de resultado (retirada a pedido da Lauro em 28/11/2026). Espera o envio ao CRM por no máximo 5 segundos. `AGENDA_URL` não é mais usado.
 - **Leads no Chatwoot (28/11/2026):** ao concluir, `js/quiz.js` cria contato, conversa e mensagem na caixa "Quiz Site" pela API pública (`CHATWOOT_URL` e `CHATWOOT_INBOX` em `config.js`). No Chatwoot, o funil "Realize" (id 17) tem essa caixa, só a Lauro como agente e criação e atribuição automática de tarefa: o cartão cai em "Novo Lead". A temperatura vai no nome do contato e na mensagem. O identificador da caixa é público; se houver envio falso, criar outra caixa e trocar. `CRM_WEBHOOK` e `apps-script/Codigo.gs` não são usados.
-- **Pixel (28/11/2026):** `PIXEL_ID` 983800621247858 ligado; só carrega depois de "Aceitar" no aviso de cookies. Eventos: `PageView`, `Lead` (quiz concluído) e `Contact` (ida ao WhatsApp).
+- **Pixel (28/11/2026):** `PIXEL_ID` 983800621247858 ligado; só carrega depois de "Aceitar" no aviso de cookies. Eventos: `PageView`, `Lead` (quiz concluído, sem valor monetário) e `Contact` (ida ao WhatsApp). Os eventos automáticos do Pixel ficam desligados (`autoConfig`), para as respostas não irem para a Meta.
 - **Falta alinhar à página principal:** aviso de envio de dados com Política de Privacidade clicável, política de privacidade completa (LGPD) e banner com "Aceitar todos / Rejeitar não essenciais / Gerenciar preferências". Hoje o quiz ainda usa os botões e a política da versão anterior.
 - Para trabalhar: `git pull`, editar, `git add -A`, `git commit`, `git push`. O GitHub às vezes cria commits sozinho no `CNAME`; se o push for recusado, `git pull --rebase origin main`.

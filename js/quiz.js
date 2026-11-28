@@ -28,21 +28,13 @@
       opts: ['Nos próximos 3 meses', 'Entre 3 e 6 meses', 'Entre 6 e 12 meses', 'Ainda estou pesquisando'],
       pts: [5, 3, 1, 0] }
   ];
-  var N = QS.length;           // passo do contato = N ; resultado = N + 1
+  var N = QS.length;           // passo do contato = N (último); depois vai direto ao WhatsApp
   var VISTO = 4;               // índice da pergunta de visto
   var RESULTS = ['Renda em dólar com locação anual', 'Casa de férias para a sua família', 'Renda por temporada perto dos parques', 'Reforma ou construção para revenda', 'Mudança para os Estados Unidos'];
 
-  // A temperatura é interna (CRM); o lead só vê o comentário.
-  var COMMENTS = {
-    quente: 'Pelas suas respostas, vale conversar já: entrada e prazo permitem começar a ver imóveis e simular o financiamento.',
-    morno: 'Seu perfil tem uma boa base. Uma conversa ajuda a definir faixa de valor, entrada e o melhor momento para comprar.',
-    frio: 'Você está na fase de pesquisa, e tudo bem. Uma conversa sem compromisso ajuda a entender os números antes de decidir.'
-  };
-  var VISTO_NOTE = 'Você não precisa de visto americano nem de green card para comprar. O visto só influencia as condições de financiamento, e o especialista explica o que se aplica ao seu caso.';
-
-  var step = 0, answers = [], submitted = false, autoTimer = null, autoRun = 0;
-  var envio = Promise.resolve(); // envio do lead ao Chatwoot em andamento
+  var step = 0, answers = [], enviado = '', envio = Promise.resolve(); // envio do lead ao Chatwoot em andamento
   var $ = function (id) { return document.getElementById(id); };
+  var BOTAO = 'Enviar e abrir o WhatsApp';
 
   // Telefone no formato internacional: com "+" vale o que a pessoa digitou; 10 ou 11 dígitos são tratados como Brasil.
   function telefone(digitado) {
@@ -92,13 +84,11 @@
 
   function render() {
     var total = N + 1;
-    var shown = Math.min(step + 1, total);
-    $('lbl').textContent = step > N ? 'Concluído' : 'Etapa ' + shown + ' de ' + total;
-    $('prog').style.width = Math.round((step > N ? total : shown) / total * 100) + '%';
+    $('lbl').textContent = 'Etapa ' + (step + 1) + ' de ' + total;
+    $('prog').style.width = Math.round((step + 1) / total * 100) + '%';
     $('s-q').classList.toggle('hidden', step >= N);
     $('s-c').classList.toggle('hidden', step !== N);
-    $('s-r').classList.toggle('hidden', step !== N + 1);
-    $('back').classList.toggle('hidden', step === 0 || step > N);
+    $('back').classList.toggle('hidden', step === 0);
 
     $('intro').classList.toggle('hidden', step !== 0);
     if (step < N) {
@@ -111,7 +101,6 @@
         box.appendChild(b);
       });
     }
-    if (step === N + 1) showResult();
   }
 
   function validate() {
@@ -132,84 +121,57 @@
     return l.join('\n');
   }
 
-  function showResult() {
+  // Registra o lead (Pixel e CRM) e leva a pessoa direto ao WhatsApp, com as respostas já escritas.
+  function concluir() {
     var lead = { nome: $('nome').value.trim(), fone: $('whats').value, whatsapp: $('whats').value.replace(/\D/g, ''), email: $('email').value.trim(), horario: $('horario').value };
     var t = temperature();
-    $('r-title').textContent = RESULTS[answers[0]];
-    $('r-comment').textContent = COMMENTS[t.temp] + ' ' + VISTO_NOTE;
-    var s = $('summary'); s.innerHTML = '';
-    rows().forEach(function (r) {
-      var d = document.createElement('div');
-      var b = document.createElement('b'); b.textContent = r.k;
-      var sp = document.createElement('span'); sp.textContent = r.v;
-      d.appendChild(b); d.appendChild(sp); s.appendChild(d);
+    var destino = waLink(message(lead));
+    var chave = [lead.nome, lead.whatsapp, lead.email, answers.join()].join('|');
+
+    // quem volta do WhatsApp e toca de novo, sem mudar nada, não gera outro lead
+    if (chave !== enviado) {
+      enviado = chave;
+      track('Lead', { content_name: 'quiz_florida', status: t.temp, variante: window.VARIANTE });
+      envio = enviarChatwoot(lead, t);
+      enviarWebhook(lead, t);
+    }
+
+    var botao = $('finish');
+    botao.disabled = true;
+    botao.textContent = 'Abrindo o WhatsApp...';
+    // só sai da página depois que o lead foi enviado (ou após 5 segundos de espera)
+    var minimo = new Promise(function (ok) { setTimeout(ok, 400); });
+    var limite = new Promise(function (ok) { setTimeout(ok, 5000); });
+    Promise.all([Promise.race([envio, limite]), minimo]).then(function () {
+      track('Contact', { content_name: 'quiz_whatsapp_auto' });
+      window.location.href = destino;
     });
-    var wa = $('wa'); wa.href = waLink(message(lead)); wa.target = '_blank'; wa.rel = 'noopener';
-    wa.onclick = function () { track('Contact', { content_name: 'quiz_whatsapp' }); };
-    var ag = $('agenda');
-    if (C.AGENDA_URL) {
-      ag.classList.remove('hidden'); wa.classList.add('sec'); wa.textContent = 'Falar no WhatsApp';
-      ag.href = C.AGENDA_URL; ag.target = '_blank'; ag.rel = 'noopener';
-      ag.onclick = function () { track('Schedule', { content_name: 'quiz_agenda', status: t.temp }); };
-      $('r-note').textContent = 'Escolha o melhor dia e horário. Suas respostas já foram enviadas ao especialista.';
-    } else {
-      ag.classList.add('hidden');
-      wa.classList.remove('sec');
-      wa.textContent = 'Marcar minha consultoria no WhatsApp';
-
-      // Abre o WhatsApp sozinho, com as respostas já escritas (4 segundos, dá para cancelar)
-      clearInterval(autoTimer);
-      var left = 4, note = $('r-note');
-      note.innerHTML = '';
-      var txt = document.createElement('span');
-      var cancel = document.createElement('button');
-      cancel.type = 'button'; cancel.className = 'back'; cancel.textContent = 'Cancelar';
-      cancel.style.cssText = 'display:inline;margin:0 0 0 8px;padding:0;text-decoration:underline';
-      function paint() { txt.textContent = 'Abrindo o WhatsApp em ' + left + 's, com as suas respostas já escritas. '; }
-      paint(); note.appendChild(txt); note.appendChild(cancel);
-      var run = ++autoRun;
-      autoTimer = setInterval(function () {
-        left--;
-        if (left <= 0) {
-          clearInterval(autoTimer);
-          // só sai da página depois que o lead foi enviado (ou após 5 segundos de espera)
-          Promise.race([envio, new Promise(function (ok) { setTimeout(ok, 5000); })]).then(function () {
-            if (run !== autoRun) return;
-            track('Contact', { content_name: 'quiz_whatsapp_auto' });
-            window.location.href = wa.href;
-          });
-        } else { paint(); }
-      }, 1000);
-      cancel.onclick = function () {
-        clearInterval(autoTimer);
-        autoRun++;
-        note.textContent = 'Tudo bem. Quando quiser, toque no botão acima para enviar as suas respostas pelo WhatsApp.';
-      };
-    }
-
-    if (submitted) return;
-    submitted = true;
-    track('Lead', { content_name: 'quiz_florida', value: t.score, currency: 'BRL', status: t.temp, variante: window.VARIANTE });
-    envio = enviarChatwoot(lead, t);
-    if (C.CRM_WEBHOOK) {
-      var payload = {
-        origem: 'quiz-florida', variante: window.VARIANTE, temperatura: t.temp, pontuacao: t.score,
-        nome: lead.nome, whatsapp: lead.whatsapp, email: lead.email, melhor_horario: lead.horario,
-        visto: QS[VISTO].opts[answers[VISTO]],
-        respostas: rows(), estrategia: RESULTS[answers[0]],
-        utm: Object.fromEntries(new URLSearchParams(location.search)),
-        criado_em: new Date().toISOString(),
-        pagina: location.href
-      };
-      try {
-        // Envio "simples" (sem preflight), aceito pelo Google Apps Script. A resposta não é lida; o lead chega mesmo se a pessoa fechar a página.
-        fetch(C.CRM_WEBHOOK, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), keepalive: true }).catch(function () {});
-      } catch (e) {}
-    }
   }
 
+  function enviarWebhook(lead, t) {
+    if (!C.CRM_WEBHOOK) return;
+    var payload = {
+      origem: 'quiz-florida', variante: window.VARIANTE, temperatura: t.temp, pontuacao: t.score,
+      nome: lead.nome, whatsapp: lead.whatsapp, email: lead.email, melhor_horario: lead.horario,
+      visto: QS[VISTO].opts[answers[VISTO]],
+      respostas: rows(), estrategia: RESULTS[answers[0]],
+      utm: Object.fromEntries(new URLSearchParams(location.search)),
+      criado_em: new Date().toISOString(),
+      pagina: location.href
+    };
+    try {
+      // Envio "simples" (sem preflight), aceito pelo Google Apps Script. A resposta não é lida; o lead chega mesmo se a pessoa fechar a página.
+      fetch(C.CRM_WEBHOOK, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), keepalive: true }).catch(function () {});
+    } catch (e) {}
+  }
+
+  // ao voltar do WhatsApp (botão "voltar" do navegador), o botão volta a funcionar
+  window.addEventListener('pageshow', function () {
+    $('finish').disabled = false;
+    $('finish').textContent = BOTAO;
+  });
+
   $('back').onclick = function () { step = Math.max(0, step - 1); render(); };
-  $('finish').onclick = function () { if (validate()) { step = N + 1; render(); window.scrollTo(0, 0); } };
-  $('restart').onclick = function () { clearInterval(autoTimer); autoRun++; step = 0; answers = []; submitted = false; render(); };
+  $('finish').onclick = function () { if (validate()) concluir(); };
   render();
 })();
